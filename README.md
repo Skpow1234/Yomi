@@ -3,7 +3,7 @@
 **読み** — *reading*  
 A terminal Markdown reader and pager. One C17 executable (`yomi`) on the Chakai Stack.
 
-Requires: Chakai >= v0.3.0, Ishidatami >= v0.3.0, Shiori >= v0.2.0 (TBD, not released yet), Irodori >= v0.3.0; Kuchi transitive via Chakai (>= v0.2.0 for pager mode). See [docs/relations.md](docs/relations.md#requires).
+Requires: Chakai >= v0.3.0 (M0), Chakai >= v0.3.1 for M1 / pager mode (not yet released: the tag exists only after Chakai ships its controlling-terminal option; until then M1 cannot be tagged and its dev pin is `main`), Ishidatami >= v0.3.0, Shiori >= v0.2.0 (TBD, not released yet), Irodori >= v0.3.0; Kuchi transitive via Chakai only. See [docs/relations.md](docs/relations.md#requires).
 
 ## Status
 
@@ -12,7 +12,7 @@ built. Everything below describes the planned behavior (see [docs/milestones.md]
 and [docs/contract.md](docs/contract.md)); all of it is `experimental`.
 
 ```text
-yomi [FILE | DIR | -] [--theme light|dark|auto] [--width N] [--plain]
+yomi [FILE | DIR | -] [--theme light|dark|auto] [--width N] [--plain | --ui]
 yomi --help | --version
 ```
 
@@ -21,12 +21,15 @@ yomi README.md                    # open a file, scroll, q to quit
 yomi docs/                        # browse the Markdown files of a directory   (M2)
 some-command | yomi               # pager mode: stdin is the document          (M1)
 yomi README.md --plain > out.txt  # rendered text on stdout, no escape codes
+yomi README.md --ui               # force the UI; exit 3 if no terminal   (M1)
+                                  # (--ui together with --plain: usage error, exit 2)
 ```
 
 The terminal UI is a scrollable view of the document rendered by Shiori (Markdown to styled
 lines) inside an Ishidatami viewport, running on the Chakai runtime. When there is no usable
-terminal, or with `--plain`, the rendered text is written to stdout instead. Exit codes: `0` ok,
-`2` usage error, `3` no terminal (plain fallback used), `4` I/O error. Details:
+terminal, or with `--plain`, the rendered text is written to stdout instead (exit 0). Exit codes:
+`0` ok (also after the plain fallback), `2` usage error, `3` no terminal (only with `--ui`: nothing
+is written to stdout), `4` I/O error. Details:
 [docs/contract.md](docs/contract.md#cli).
 
 ## Planned features by milestone
@@ -34,7 +37,7 @@ terminal, or with `--plain`, the rendered text is written to stdout instead. Exi
 | Milestone | Release tag | Features |
 |-----------|-------------|----------|
 | M0 | v0.1.0 | Open one file, render, scroll (arrows, PgUp/PgDn, Home/End, letter keys (`j`/`k`)), quit, re-wrap on resize, `--help` / `--version`, plain fallback when not a terminal |
-| M1 | v0.2.0 | Stdin / pager mode through the controlling terminal, themes (light / dark / auto), `--width`, line numbers (off by default), links list, follow relative `.md` links with back / forward history |
+| M1 | v0.2.0 | Stdin / pager mode through the controlling terminal (needs Chakai >= v0.3.1), `--ui`, themes (light / dark / auto), `--width`, line numbers (off by default), links list, follow relative `.md` links with back / forward history |
 | M2 | v0.3.0 | Outline (table of contents) pane or overlay with jump to heading, incremental search (`/`, `n`, `N`) with highlight, directory browser, mouse wheel when the runtime supports mouse |
 | M3 | v0.4.0 | Hardening (huge files, soak, fuzzing of untrusted Markdown, terminal-restore guarantees), config file, man page |
 

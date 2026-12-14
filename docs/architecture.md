@@ -60,7 +60,10 @@ argv ──► args.c ──► YomiArgs ──► input.c ──► bytes
 - **The viewer model is pure**: keys in, state out. That is what the unit tests drive, through
   `chakai_fake`, with `shiori_fake` as the renderer.
 - **Plain mode** shares the render step with the UI, so what is printed is what would be shown,
-  minus styling.
+  minus styling. The automatic fallback to plain mode exits 0; only `--ui` (M1) turns "no usable
+  terminal" into exit 3 with nothing on stdout ([contract.md](contract.md#decisions)).
+- **The terminal is opened by Chakai**, including the controlling terminal for pager mode (M1,
+  Chakai's `chakai_run_ex`); Yomi never calls Kuchi.
 
 ## Best approaches
 
@@ -81,7 +84,7 @@ argv ──► args.c ──► YomiArgs ──► input.c ──► bytes
 |-------|----------|
 | Re-render on resize vs wrap lines locally | Re-render keeps Shiori the single source of layout but costs time on huge files; may need caching in M3 |
 | Whole file in memory vs streaming | Simple and fast scrolling vs memory on huge files; M3 sets a cap, streaming is not planned |
-| Pager mode via Yomi calling Kuchi vs a Chakai option | Smaller change here vs Kuchi becoming a direct dependency (open item in [contract.md](contract.md#open-items)) |
-| Exit 3 on automatic plain fallback | Scripts can tell the UI never ran vs surprising non-zero in pipelines |
+| Pager mode: a Chakai option (decided) vs Yomi calling Kuchi | Yomi stays a Chakai-only consumer and Kuchi stays transitive, at the cost of waiting for a new Chakai tag before M1 ([contract.md](contract.md#decisions)) |
+| Exit 0 on automatic plain fallback, exit 3 only for `--ui` (decided) | Pipelines such as `yomi f.md \| grep x` see the real status; a script that must know the UI ran passes `--ui` |
 | Outline as a pane vs an overlay | Pane keeps context but costs width on narrow terminals; undecided |
 | Real Shiori vs `shiori_fake` in unit tests | Fake tests Yomi's logic deterministically; real Shiori is exercised in `integration` |

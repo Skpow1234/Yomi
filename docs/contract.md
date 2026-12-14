@@ -44,11 +44,11 @@ Layout: [architecture.md](architecture.md). The CLI is specified in [CLI](#cli) 
 | API group | Status | Notes |
 |-----------|--------|-------|
 | CLI: `yomi [FILE\|DIR\|-]`, `--plain`, `--help`, `--version` | `experimental` | M0 (file only); intent is `stable`, called `experimental` until v1.0.0 |
-| CLI: `--theme`, `--width`, stdin / `-` | `experimental` | M1 |
+| CLI: `--theme`, `--width`, `--ui`, stdin / `-` | `experimental` | M1; before M1 each fails with exit 2, `not supported yet` |
 | CLI: directory argument | `experimental` | M2 |
 | Keymap | `experimental` | Grows per milestone; existing keys are not meant to change, but may before v1.0.0 |
 | stdout/stderr contract (UI never on stdout; plain text only in plain mode) | `experimental` | **stable-intent**: intended to be frozen early |
-| Exit codes (0 ok, 2 usage, 3 no terminal, 4 I/O error) | `experimental` | **stable-intent**: intended to be frozen early |
+| Exit codes (0 ok, 2 usage, 3 no terminal, 4 I/O error) | `experimental` | **stable-intent**: intended to be frozen early; the automatic plain fallback exits 0 and exit 3 is reserved for `--ui` (see [Decisions](#decisions)) |
 | Config file (M3) and man page | `experimental` | Format not decided, see Open items |
 | `yomi/yomi.h` (shared parsing, version macros) | `internal` | Not a supported API |
 
@@ -57,7 +57,7 @@ Layout: [architecture.md](architecture.md). The CLI is specified in [CLI](#cli) 
 ## CLI
 
 ```text
-yomi [FILE | DIR | -] [--theme light|dark|auto] [--width N] [--plain]
+yomi [FILE | DIR | -] [--theme light|dark|auto] [--width N] [--plain | --ui]
 yomi --help | -h
 yomi --version | -V
 ```
@@ -69,6 +69,7 @@ yomi --version | -V
 | `-` | M1 | Read the document from stdin (pager mode). Before M1: exit 2, `yomi: reading stdin is not supported yet`. |
 | *(no argument)* | M1 | Same as `-` when stdin is not a terminal; when stdin is a terminal: usage error (exit 2). Before M1: usage error. |
 | `--plain` | M0 | Do not start the UI: write the rendered text to stdout (no escape sequences) and exit 0. |
+| `--ui` | M1 | Force the interactive UI. If no usable terminal exists: write **nothing** to stdout, print `yomi: no terminal available` on stderr and exit 3. A *usable terminal* is one whose controlling terminal can be opened read/write and reports a non-zero size; stdout being a pipe does not matter (see [Decisions](#decisions)). Cannot be combined with `--plain`: that is a usage error, exit 2. Before M1: exit 2, `yomi: --ui is not supported yet`. |
 | `--theme light\|dark\|auto` | M1 | Colour theme; default `auto`. Values are case-sensitive. At most once. |
 | `--width N` | M1 | Wrap at N columns (a positive integer); the effective width is the smaller of N and the terminal width. In plain mode N is the output width (default 80). At most once. |
 | `-h`, `--help` | M0 | Help on stdout, exit 0. |
@@ -115,20 +116,22 @@ exists.
 
 | Code | Name | When |
 |------|------|------|
-| `0` | ok | The user quit, `--plain` output was written, or `--help` / `--version` |
-| `2` | usage | Bad command line (unknown option, missing or duplicate value, more than one positional argument, an option or argument form not supported yet); nothing touches the terminal |
-| `3` | no terminal | The UI was wanted but there is no usable terminal (no controlling terminal, or stdout is not a terminal), so Yomi fell back to plain rendering: the rendered text **was written to stdout** and the exit code tells a script that the UI never ran. `--plain` never exits 3 |
+| `0` | ok | The user quit, plain output was written (`--plain` or the automatic plain fallback), or `--help` / `--version` |
+| `2` | usage | Bad command line (unknown option, missing or duplicate value, more than one positional argument, `--ui` together with `--plain`, an option or argument form not supported yet); nothing touches the terminal |
+| `3` | no terminal | Only with `--ui` (M1): the UI was explicitly demanded but there is no usable terminal. Nothing is written to stdout; stderr gets `yomi: no terminal available`. The automatic plain fallback never exits 3 and neither does `--plain`. Before M1 `--ui` is a usage error (exit 2), so exit 3 cannot happen in M0 |
 | `4` | I/O error | The input cannot be read (missing, not a regular file, permission, too large, read error), or the output cannot be written (closed pipe, full disk), or another terminal failure after startup |
 
-Exit 1 is not used. Exit code `3` after a successful plain fallback is a deliberate, still-open
-choice (see Open items).
+Exit 1 is not used. The automatic plain fallback (stdout is not a terminal, or there is no terminal
+at all) writes the rendered text and exits 0, because the user got what they asked for:
+`yomi f.md | grep x` returns grep's status path, not 3 (see [Decisions](#decisions)).
 
 ### Streams and the terminal
 
 - **stdout:** nothing in UI mode, ever, except `--help` / `--version` text. No escape sequence
-  or UI byte reaches stdout. In plain mode (`--plain`, or the automatic fallback) stdout carries
-  exactly the rendered document: UTF-8 text, wrapped to the width, **no escape sequences, no
-  colour**. If stdout cannot be written the exit code is `4`.
+  or UI byte reaches stdout. In plain mode (`--plain`, or the automatic fallback; both exit 0) stdout
+  carries exactly the rendered document: UTF-8 text, wrapped to the width, **no escape sequences,
+  no colour**. If stdout cannot be written the exit code is `4`. When `--ui` fails (exit 3) stdout
+  stays empty.
 - **stdin:** the document in pager mode (M1) and never anything else; keys never come from
   stdin.
 - **stderr:** error messages only (`yomi: <message>`), written after the terminal has been
@@ -147,14 +150,19 @@ choice (see Open items).
 | Situation | M0 (v0.1.0) | M1 and later |
 |-----------|-------------|--------------|
 | stdin and stdout are terminals, `yomi FILE` | UI | UI |
-| stdout is a pipe or file, `yomi FILE` | plain text on stdout, exit 3 | plain text on stdout, exit 3 |
+| stdout is a pipe or file, `yomi FILE` | plain text on stdout, exit 0 | plain text on stdout, exit 0 |
 | `--plain`, anything | plain text on stdout, exit 0 | plain text on stdout, exit 0 |
 | `cmd \| yomi` (stdin is a pipe, stdout a terminal) | exit 2 (not supported yet) | UI on the **controlling terminal**, document from stdin |
-| no controlling terminal at all (daemon, `setsid`, most CI) | plain text on stdout, exit 3 | plain text on stdout, exit 3 |
+| `cmd \| yomi \| other` (stdin and stdout are pipes) | exit 2 (not supported yet) | plain text of the stdin document on stdout, exit 0 |
+| no controlling terminal at all (daemon, `setsid`, most CI) | plain text on stdout, exit 0 | plain text on stdout, exit 0 |
+| `--ui` with a usable terminal | exit 2 (not supported yet) | UI |
+| `--ui` with no usable terminal | exit 2 (not supported yet) | nothing on stdout, `yomi: no terminal available` on stderr, exit 3 |
+| `--ui` together with `--plain` | exit 2 (`--ui` not supported yet) | exit 2 (usage error) |
 
 M0 relies on the runtime opening the terminal itself, which needs stdin and stdout to be
-terminals. Pager mode needs the controlling-terminal open of Kuchi v0.2.0
-(`KUCHI_OPEN_CONTROLLING_TTY`) and cannot ship until the open item below is resolved.
+terminals. Pager mode and `--ui` need Chakai's controlling-terminal option (`ChakaiOptions` /
+`chakai_run_ex`, experimental; in Chakai v0.3.1, not yet released), which opens
+the controlling terminal through Kuchi >= v0.2.0; see [Decisions](#decisions).
 
 ---
 
@@ -183,13 +191,49 @@ Works with (mirrors [relations.md#requires](relations.md#requires)):
 
 | Dependency | Kind | Min version |
 |------------|------|-------------|
-| Chakai | hard | v0.3.0 |
+| Chakai | hard | v0.3.0 for M0; M1 (pager mode, `--ui`): v0.3.1 (not yet released; M1 cannot be tagged before it exists, dev pin `main`) |
 | Ishidatami | hard | v0.3.0 |
 | Shiori | hard | v0.2.0 (TBD, not released) |
 | Irodori | hard | v0.3.0 |
-| Kuchi | transitive | v0.3.0 via Chakai (v0.2.0 floor for pager mode) |
+| Kuchi | transitive | v0.3.0 via Chakai (Chakai's controlling-terminal mode needs Kuchi >= v0.2.0); Yomi never links or calls Kuchi directly |
 
 Per-release notes: see `CHANGELOG.md`.
+
+---
+
+## Decisions
+
+Made by the project owner; all stay `experimental` until v1.0.0 like the rest of the CLI.
+
+- **The automatic plain fallback exits 0; exit 3 is for `--ui`.** When stdout is not a terminal,
+  or there is no terminal at all, Yomi writes the rendered text to stdout and exits 0: the user got
+  what they asked for, and `yomi f.md | grep x` returns grep's status path instead of 3. Exit 3
+  ("no terminal") is reserved for the explicit option `--ui` (M1; force the interactive UI): if no
+  usable terminal exists, Yomi writes nothing to stdout, prints `yomi: no terminal available` on
+  stderr and exits 3. Before M1, `--ui` fails with exit 2 (`yomi: --ui is not supported yet`) like
+  the other future options. A script that needs to know the UI really ran uses `--ui`.
+- **Pager mode is a Chakai option; Yomi does not link Kuchi.** Chakai v0.3.0 opens the terminal
+  with `kuchi_open`, which needs stdin and stdout to be terminals, so `cmd | yomi` cannot work
+  with it.   Chakai gains the option (experimental; the shape is in
+  Chakai/docs/contract.md) as the additive patch release **Chakai v0.3.1**: an options struct
+  (`ChakaiOptions`) with a terminal-mode field (default = `kuchi_open` semantics; controlling-tty =
+  open the controlling terminal through Kuchi's `kuchi_open_ex`, which needs Kuchi >= v0.2.0) and the
+  start-up command, and a new entry point (`chakai_run_ex(app, &options)`), so Yomi passes its initial
+  command together with the terminal mode; `chakai_run` and `chakai_run_with_init_cmd` stay unchanged.
+  Failure to get a controlling terminal is an error returned to Yomi (Chakai does not exit the
+  process), which Yomi maps to exit 3 under `--ui` and to the plain fallback otherwise. Kuchi
+  stays a transitive dependency, so terminal access goes only through Chakai. Yomi M1 therefore
+  requires `Chakai >= v0.3.1`. That tag is **not yet released** and exists only after Chakai ships
+  it, so until then Yomi M1 cannot be tagged and its dev pin is `CHAKAI_TAG=main`
+  ([development.md](development.md#dependencies)); M0 is unaffected and keeps `Chakai >= v0.3.0`.
+- **`--ui` together with `--plain` is a usage error (exit 2).** The two options contradict each
+  other (force the UI versus never start it), so Yomi rejects the combination during argument
+  parsing with a `yomi: ...` message on stderr; nothing touches the terminal.
+- **"Usable terminal" for `--ui`.** The controlling terminal can be opened read/write and it
+  reports a non-zero size. Stdout being a pipe does not matter for `--ui`: the UI is drawn on the
+  controlling terminal and nothing is written to stdout. If the terminal cannot be opened or
+  reports a zero size, `--ui` writes nothing to stdout, prints `yomi: no terminal available` on
+  stderr and exits 3. The M1 pty tests verify it.
 
 ---
 
@@ -197,21 +241,14 @@ Per-release notes: see `CHANGELOG.md`.
 
 Contract-level things NOT yet decided:
 
-- **Opening the controlling terminal for pager mode (blocking M1):** Chakai v0.3.0 opens the
-  terminal itself with `kuchi_open` (stdin and stdout must be terminals) when given no terminal,
-  and uses a terminal the caller opened otherwise. `cmd | yomi` has a pipe on stdin, so Chakai's
-  own open fails. Options: (a) Yomi calls `kuchi_open_ex` with `KUCHI_OPEN_CONTROLLING_TTY` and
-  passes the terminal to Chakai (makes Kuchi a direct dependency and contradicts the rule used
-  elsewhere that terminal access goes only through Chakai); (b) Chakai gains an option or a new
-  entry point that opens the controlling terminal. Neither is decided; neither is verified (a
-  Chakai run on a terminal opened that way has never been exercised). Until resolved, M1 pager
-  mode cannot be promised.
+- **Chakai's controlling-terminal option (blocking M1):** the approach and the release (Chakai
+  v0.3.1) are decided (see Decisions) but not released: the names `ChakaiOptions` /
+  `chakai_run_ex` are provisional (Chakai's open item), and a Chakai run on a terminal opened this
+  way has never been exercised. Until v0.3.1 is tagged and verified, M1 pager mode and `--ui`
+  cannot be promised.
 - **Shiori API:** Shiori >= v0.2.0 is not released. The functions Yomi calls (render to styled
   lines at a width, link list, heading structure) and their types are decided by Shiori; Yomi's
   `shiori_fake` and the Requires row stay `TBD` until then.
-- **Exit 3 after a plain fallback:** the automatic fallback writes the text and exits 3 so a
-  script can tell the UI never ran; the alternative is exit 0 (as `--plain`) and exit 3 only when
-  nothing could be shown. Pipelines such as `yomi f.md | grep x` see 3 under the current choice.
 - **No-argument behavior on a terminal:** exit 2 with usage is proposed; a file picker for the
   current directory is the alternative (it overlaps M2).
 - **Theme `auto`:** how light vs dark is detected (a terminal query is unreliable and slow; an

@@ -79,7 +79,7 @@ Plain mode needs no `-t`: `/tmp/b/yomi README.md --plain | head`.
 ## Dependencies
 
 Authoritative list: [relations.md#requires](relations.md#requires). Yomi needs Chakai,
-Ishidatami, Shiori and Irodori (hard); Kuchi arrives through Chakai. There are no optional
+Ishidatami, Shiori and Irodori (hard); Kuchi arrives through Chakai only. There are no optional
 dependencies.
 
 Dependencies are resolved by git tag with CMake `FetchContent`, declared in
@@ -96,7 +96,7 @@ FetchContent_Declare(irodori
 FetchContent_MakeAvailable(irodori)   # provides Irodori::irodori
 
 set(KUCHI_TAG "v0.3.0" CACHE STRING "Kuchi git tag to fetch (use a vX.Y.Z tag once released)")
-# ... Kuchi::kuchi, reached through Chakai (v0.2.0 is the floor for pager mode)
+# ... Kuchi::kuchi, reached through Chakai only (Chakai's controlling-terminal mode needs >= v0.2.0)
 
 set(SHIORI_TAG "main" CACHE STRING "Shiori git tag to fetch (use a vX.Y.Z tag once released)")
 # ... Shiori::shiori; "main" is TEMPORARY: switch to v0.2.0 as soon as it exists
@@ -105,7 +105,7 @@ set(ISHIDATAMI_TAG "v0.3.0" CACHE STRING "Ishidatami git tag to fetch (use a vX.
 # ... Ishidatami::ishidatami
 
 set(CHAKAI_TAG "v0.3.0" CACHE STRING "Chakai git tag to fetch (use a vX.Y.Z tag once released)")
-# ... Chakai::chakai
+# ... Chakai::chakai; M0 needs >= v0.3.0; M1 needs >= v0.3.1 (not yet released) for pager mode and --ui
 ```
 
 - One CACHE variable per dependency: `IRODORI_TAG`, `KUCHI_TAG`, `SHIORI_TAG`,
@@ -113,6 +113,9 @@ set(CHAKAI_TAG "v0.3.0" CACHE STRING "Chakai git tag to fetch (use a vX.Y.Z tag 
 - **Bootstrap rule:** until the first tag of a dependency exists, its default pin is `main`.
   Shiori v0.2.0 does not exist yet, so `SHIORI_TAG` is `main` for now. Switch to the tag as soon
   as it exists; no Yomi release is tagged while a pin is `main`.
+- **Chakai for M1:** Chakai v0.3.1 (the controlling-terminal option) is not released, and the tag exists only
+  after Chakai ships it. Until then the M1 dev pin is `CHAKAI_TAG=main`, so Yomi M1 cannot be tagged; M0 keeps
+  `CHAKAI_TAG=v0.3.0`. Once v0.3.1 exists, set the default to `v0.3.1`.
 - **Order:** FetchContent keeps the first declaration of a name. Chakai and Ishidatami pin
   older Kuchi / Irodori tags in their own files, so Yomi declares Irodori, Kuchi and Shiori
   **before** Chakai and Ishidatami. Whether the transitive repos work with Yomi's newer pins is
@@ -191,16 +194,15 @@ Cloning this one repo is enough to configure, build and run `ctest -L unit`. Ups
 | CTest label | What it covers | Needs |
 |-------------|----------------|-------|
 | `unit` | Argument parsing and exit codes, bounded input loading (temporary files), the viewer model (scroll, page, jump, resize re-wrap), plain output goldens, sanitizing at the boundary, link resolution and history (M1), outline and search (M2), limits and config parsing (M3); driven by `chakai_fake` with `shiori_fake` as the renderer | No terminal, no network |
-| `integration` | The real `yomi` binary (real Chakai, Shiori, Ishidatami, Irodori, Kuchi) inside a pseudo-terminal it creates: keys, resize, quit paths, signals, termios restored, nothing on stdout in UI mode, `--plain` and not-a-tty fallback bytes and exit codes, and (M1) pager mode: `cmd \| yomi` with the pty as controlling terminal and stdin from a pipe (`tests/test_*_pty.c`, Linux only) | A pty (works in a plain Podman container); no Windows console test |
+| `integration` | The real `yomi` binary (real Chakai, Shiori, Ishidatami, Irodori, Kuchi) inside a pseudo-terminal it creates: keys, resize, quit paths, signals, termios restored, nothing on stdout in UI mode, `--plain` and not-a-tty fallback bytes and exit codes (the fallback exits 0), and (M1) pager mode: `cmd \| yomi` with the pty as controlling terminal and stdin from a pipe, and `--ui` (exit 3, empty stdout, exact stderr when there is no terminal) (`tests/test_*_pty.c`, Linux only) | A pty (works in a plain Podman container); no Windows console test |
 
 Fakes:
 
 | Fake | Replaces upstream behavior | What it provides | Path |
 |------|---------------------------|------------------|------|
-| `chakai_fake` | Chakai's run-time loop and its frame buffer | A scripted driver: start (init command + first frame), feed key / resize / tick messages -> `update` -> `view`, the captured last frame at a configurable size and colour level; no frame after a quit command. Message and command types are real | `tests/fakes/chakai_fake.{h,c}` |
+| `chakai_fake` | Chakai's run-time loop and its frame buffer | A scripted driver: start (init command + first frame), feed key / resize / tick messages -> `update` -> `view`, the captured last frame at a configurable size and colour level; no frame after a quit command. From M1 it also provides the **options entry point** (`chakai_run_ex`, experimental): it records the `ChakaiOptions` it was given (the terminal mode and the start-up command) and can return a scripted terminal error, so `--ui` / pager mode and the exit 3 path are unit-tested without a terminal. Message and command types are real | `tests/fakes/chakai_fake.{h,c}` |
 | `shiori_fake` | Shiori's Markdown rendering | A tiny renderer implementing **only the subset of functions declared in the fetched `shiori/shiori.h` that Yomi calls** (render to styled lines at a width, links, headings): paragraphs wrapped at the width, lines starting with `#` as headings, `[text](target)` as links, everything else literal. Types and signatures come from the upstream header, which is why the exact function names are not listed here (Shiori is unreleased; see [contract.md](contract.md#open-items)) | `tests/fakes/shiori_fake.{h,c}` |
-| `kuchi_fake` (only if needed) | Kuchi's terminal open, if Yomi itself calls `kuchi_open_ex` for pager mode (open item) | Scripted open results (`KUCHI_ERR_NO_TTY`, ok) and a recorded flags value; only if the open item is resolved in favor of Yomi calling Kuchi | `tests/fakes/kuchi_fake.{h,c}` |
-
+There is no `kuchi_fake`: Yomi never calls Kuchi (Chakai opens the terminal, see [contract.md](contract.md#decisions)).
 Ishidatami (viewport, list, input) and Irodori (styling, width, truncation) are pure and are used
 for real in unit tests; no fake is planned. Real Shiori is exercised only by `integration` tests,
 so a Markdown rendering change in Shiori cannot make the unit tier flaky.
@@ -212,7 +214,7 @@ The pty harness (`tests/pty_harness.h`, planned) creates a pseudo-terminal, runs
 child with the pty as its controlling terminal, waits for specific output before sending each
 key (no sleeps), and checks the exit code, the exact stderr text, that the terminal modes are
 restored and that nothing of the UI reaches stdout. Scenarios include a `setsid` child with no
-controlling terminal (plain fallback, exit 3) and, from M1, stdin from a pipe. They cannot run
+controlling terminal (plain fallback, exit 0; from M1 also `--ui`, exit 3 with nothing on stdout) and, from M1, stdin from a pipe. They cannot run
 natively on Windows; there is no automated Windows console test.
 
 What can NOT run in a container: Windows Terminal behavior, a real terminal emulator and the
@@ -240,7 +242,7 @@ ctest --test-dir build-linux -L unit --output-on-failure
 ```
 
 Trying `yomi` by hand needs `-it`; the tests do not (they create their own pty). Without `-t` the
-container has no controlling terminal and `yomi FILE` falls back to plain output (exit 3).
+container has no controlling terminal and `yomi FILE` falls back to plain output (exit 0; `yomi --ui FILE` exits 3 from M1).
 
 If the mount is empty, run `podman machine start` first and make sure the repo is under a folder
 shared with the Podman machine (`C:\Users\...` by default).

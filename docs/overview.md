@@ -33,7 +33,7 @@ A **read-only document viewer** that:
 | Navigation | Arrows, PgUp/PgDn, Home/End, letter keys (`j`/`k`); outline jump; incremental search |
 | Links | Links list; follow relative `.md` links with back / forward history |
 | Look | Light / dark / auto theme, width option, line numbers (off by default) |
-| Non-tty | Plain rendered text on stdout (`--plain`, or automatic when no terminal) |
+| Non-tty | Plain rendered text on stdout, exit 0 (`--plain`, or automatic when no terminal); `--ui` forces the UI and exits 3 without a terminal |
 | Robustness | Huge files, hostile Markdown, terminal always restored |
 
 ### Out of scope (early)
