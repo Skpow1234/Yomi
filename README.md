@@ -33,7 +33,7 @@ terminal, or with `--plain`, the rendered text is written to stdout instead. Exi
 
 | Milestone | Release tag | Features |
 |-----------|-------------|----------|
-| M0 | v0.1.0 | Open one file, render, scroll (arrows, PgUp/PgDn, Home/End, vi-style keys), quit, re-wrap on resize, `--help` / `--version`, plain fallback when not a terminal |
+| M0 | v0.1.0 | Open one file, render, scroll (arrows, PgUp/PgDn, Home/End, letter keys (`j`/`k`)), quit, re-wrap on resize, `--help` / `--version`, plain fallback when not a terminal |
 | M1 | v0.2.0 | Stdin / pager mode through the controlling terminal, themes (light / dark / auto), `--width`, line numbers (off by default), links list, follow relative `.md` links with back / forward history |
 | M2 | v0.3.0 | Outline (table of contents) pane or overlay with jump to heading, incremental search (`/`, `n`, `N`) with highlight, directory browser, mouse wheel when the runtime supports mouse |
 | M3 | v0.4.0 | Hardening (huge files, soak, fuzzing of untrusted Markdown, terminal-restore guarantees), config file, man page |
